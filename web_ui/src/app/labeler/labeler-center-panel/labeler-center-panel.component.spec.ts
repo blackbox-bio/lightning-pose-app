@@ -449,6 +449,8 @@ describe('LabelerCenterPanelComponent side panel', () => {
     );
     expect(toggles.map((t) => t.getAttribute('aria-label'))).toEqual([
       'Keep selected keypoint',
+      'Fit image to window',
+      'Texture boost',
       'Keypoint labels',
       'Show skeleton',
       'Pixel grid overlay',
@@ -464,7 +466,7 @@ describe('LabelerCenterPanelComponent side panel', () => {
   it('lets the image and keypoint sliders reach their wider limits', () => {
     expect([slider('Image size').min, slider('Image size').max]).toEqual([
       '200',
-      '1600',
+      '3840',
     ]);
     expect([
       slider('Image brightness').min,
@@ -748,6 +750,161 @@ describe('LabelerCenterPanelComponent Next and keypoint selection', () => {
       'btn-disabled',
     );
     expect(session.saveMVFrame).not.toHaveBeenCalled();
+  });
+
+  it('Undo revert puts back the points Revert removed, without saving', () => {
+    const frame = makeFrame('f1', ['top', 'side'], { editedView: 'side' });
+    const edited = structuredClone(frame.views[1].keypoints);
+    open(frame);
+
+    actionButton('Revert changes').click();
+    fixture.detectChanges();
+    expect(frame.views[1].keypoints).toEqual(frame.views[1].originalKeypoints!);
+    expect(actionButton('Revert changes')).toBeUndefined();
+
+    actionButton('Undo revert').click();
+    fixture.detectChanges();
+    expect(frame.views[1].keypoints).toEqual(edited);
+    expect(actionButton('Undo revert')).toBeUndefined();
+    expect(actionButton('Revert changes').classList).not.toContain('btn-disabled');
+    expect(session.saveMVFrame).not.toHaveBeenCalled();
+  });
+
+  it('Undo revert also works on a frame from the remaining list', () => {
+    const frame = makeFrame('f1', ['top'], { unlabeled: true });
+    open(frame);
+    const widget = fixture.debugElement.query(
+      By.directive(ImageLabelWidgetStubComponent),
+    ).componentInstance as ImageLabelWidgetStubComponent;
+    widget.keypointUpdated.emit({ kp: 'nose', position: { x: 1, y: 2 } });
+    fixture.detectChanges();
+
+    actionButton('Revert changes').click();
+    fixture.detectChanges();
+    expect(frame.views[0].keypoints.every((kp) => isNaN(kp.x))).toBeTrue();
+
+    actionButton('Undo revert').click();
+    fixture.detectChanges();
+    expect(frame.views[0].keypoints[0]).toEqual(
+      jasmine.objectContaining({ x: 1, y: 2 }),
+    );
+  });
+
+  it('Undo revert goes away after a new edit or on another frame', () => {
+    const frame = makeFrame('f1', ['top'], { editedView: 'top' });
+    open(frame);
+    actionButton('Revert changes').click();
+    fixture.detectChanges();
+    expect(actionButton('Undo revert')).toBeDefined();
+
+    const widget = fixture.debugElement.query(
+      By.directive(ImageLabelWidgetStubComponent),
+    ).componentInstance as ImageLabelWidgetStubComponent;
+    widget.keypointUpdated.emit({ kp: 'nose', position: { x: 9, y: 9 } });
+    fixture.detectChanges();
+    expect(actionButton('Undo revert')).toBeUndefined();
+    expect(frame.views[0].keypoints[0]).toEqual(
+      jasmine.objectContaining({ x: 9, y: 9 }),
+    );
+
+    actionButton('Revert changes').click();
+    fixture.detectChanges();
+    expect(actionButton('Undo revert')).toBeDefined();
+    open(makeFrame('f2', ['top']));
+    open(frame);
+    expect(actionButton('Undo revert')).toBeUndefined();
+  });
+
+  describe('unconfirmed projected points', () => {
+    function frameWithProjection(): MVFrame {
+      const frame = makeFrame('f1', ['top', 'side']);
+      // Projection only fills points that were empty.
+      frame.views[1].originalKeypoints = frame.views[1].keypoints.map(
+        (kp, i) => (i === 0 ? { ...kp, x: NaN, y: NaN } : kp),
+      );
+      frame.views[1].keypoints = frame.views[1].keypoints.map((kp, i) =>
+        i === 0 ? { ...kp, x: 50, y: 60, unconfirmed: true } : kp,
+      );
+      return frame;
+    }
+    function widget(): ImageLabelWidgetStubComponent {
+      return fixture.debugElement.query(
+        By.directive(ImageLabelWidgetStubComponent),
+      ).componentInstance as ImageLabelWidgetStubComponent;
+    }
+    const warning = (): HTMLElement | null =>
+      fixture.nativeElement.querySelector('[data-testid="unconfirmed-warning"]');
+
+    it('warns that they will not be saved, and Save stays off with nothing else changed', () => {
+      open(frameWithProjection());
+      expect(warning()?.textContent).toContain('1 projected point is not');
+      expect(actionButton('Save').classList).toContain('btn-disabled');
+      expect(actionButton('Revert changes').classList).not.toContain(
+        'btn-disabled',
+      );
+    });
+
+    it('are confirmed by dragging them', () => {
+      const frame = frameWithProjection();
+      open(frame);
+      clickNext();
+      widget().keypointUpdated.emit({ kp: 'nose', position: { x: 51, y: 61 } });
+      fixture.detectChanges();
+      expect(frame.views[1].keypoints[0]).toEqual({
+        keypointName: 'nose',
+        x: 51,
+        y: 61,
+      });
+      expect(warning()).toBeNull();
+      expect(actionButton('Save').classList).not.toContain('btn-disabled');
+    });
+
+    it('are confirmed one at a time from the list, or all in the view at once', () => {
+      const frame = frameWithProjection();
+      frame.views[1].keypoints[1] = {
+        ...frame.views[1].keypoints[1],
+        unconfirmed: true,
+      };
+      open(frame);
+      clickNext();
+      const confirmOne: HTMLButtonElement = fixture.nativeElement.querySelector(
+        'button[aria-label="Confirm nose"]',
+      );
+      confirmOne.click();
+      fixture.detectChanges();
+      expect(frame.views[1].keypoints[0].unconfirmed).toBeUndefined();
+      expect(frame.views[1].keypoints[1].unconfirmed).toBeTrue();
+
+      const confirmAll: HTMLButtonElement = fixture.nativeElement.querySelector(
+        'button[aria-label="Confirm projected points in this view"]',
+      );
+      expect(confirmAll.textContent).toContain('Confirm 1');
+      confirmAll.click();
+      fixture.detectChanges();
+      expect(frame.views[1].keypoints.some((kp) => kp.unconfirmed)).toBeFalse();
+      expect(
+        fixture.nativeElement.querySelector(
+          'button[aria-label="Confirm projected points in this view"]',
+        ),
+      ).toBeNull();
+      expect(warning()).toBeNull();
+    });
+
+    it('clearing one drops it instead of confirming it', () => {
+      const frame = frameWithProjection();
+      open(frame);
+      clickNext();
+      widget().keypointUpdated.emit({
+        kp: 'nose',
+        position: { x: NaN, y: NaN },
+      });
+      fixture.detectChanges();
+      expect(frame.views[1].keypoints[0]).toEqual({
+        keypointName: 'nose',
+        x: NaN,
+        y: NaN,
+      });
+    });
   });
 
   it('selects the first keypoint on a new view unless Keep selected keypoint is on', () => {

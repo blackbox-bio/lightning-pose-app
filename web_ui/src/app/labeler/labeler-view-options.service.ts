@@ -66,8 +66,14 @@ export class LabelerViewOptionsService {
   isBrightnessDefault = computed(
     () => this.imgBrightnessScalar() === DEFAULT_BRIGHTNESS,
   );
+  /** Size the labeled frame to the space available in the center panel. */
+  fitImageToWindow = signal(
+    storedFlag('labeler-view-options.fitImageToWindow', true),
+  );
+  /** Width / height of the primary frame image, used to fit it to the window. */
+  primaryImageAspect = signal(16 / 10);
   isImageSizeDefault = computed(
-    () => this.imageSizePx() === DEFAULT_IMAGE_SIZE,
+    () => this.fitImageToWindow(),
   );
   isContrastDefault = computed(
     () => this.imgContrastScalar() === DEFAULT_CONTRAST,
@@ -103,6 +109,13 @@ export class LabelerViewOptionsService {
     () => this.skeletonOpacity() === DEFAULT_SKELETON_OPACITY,
   );
 
+  /**
+   * Texture Boost: CLAHE on image lightness, applied by the server for display
+   * only (labels and training data are unchanged). Same as the Ethos labeling GUI.
+   */
+  textureBoost = signal(
+    storedFlag('labeler-view-options.textureBoost', false),
+  );
   imgCssFilterString = computed(() => {
     return `brightness(${this.imgBrightnessScalar()}) contrast(${this.imgContrastScalar()})`;
   });
@@ -117,6 +130,12 @@ export class LabelerViewOptionsService {
       localStorage.setItem(
         'labeler-view-options.image-size',
         String(this.imageSizePx()),
+      ),
+    );
+    effect(() =>
+      localStorage.setItem(
+        'labeler-view-options.fitImageToWindow',
+        String(this.fitImageToWindow()),
       ),
     );
     effect(() =>
@@ -163,6 +182,12 @@ export class LabelerViewOptionsService {
     );
     effect(() =>
       localStorage.setItem(
+        'labeler-view-options.textureBoost',
+        String(this.textureBoost()),
+      ),
+    );
+    effect(() =>
+      localStorage.setItem(
         'labeler-view-options.keepSelectedKeypoint',
         String(this.keepSelectedKeypoint()),
       ),
@@ -172,6 +197,7 @@ export class LabelerViewOptionsService {
       toObservable(this.imageSizePx),
       toObservable(this.imgBrightnessScalar),
       toObservable(this.imgContrastScalar),
+      toObservable(this.textureBoost),
       toObservable(this.keypointOpacity),
       toObservable(this.keypointSize),
       toObservable(this.keypointLabelFontSize),
@@ -192,6 +218,7 @@ export class LabelerViewOptionsService {
           imageSizePx: this.imageSizePx(),
           imgBrightnessScalar: this.imgBrightnessScalar(),
           imgContrastScalar: this.imgContrastScalar(),
+          textureBoost: this.textureBoost(),
           keypointOpacity: this.keypointOpacity(),
           keypointSize: this.keypointSize(),
           keypointLabelFontSize: this.keypointLabelFontSize(),
@@ -226,9 +253,15 @@ export class LabelerViewOptionsService {
     this.skeletonOpacity.set(DEFAULT_SKELETON_OPACITY);
   }
 
-  /** Reset the labeled frame viewport to 500px. */
+  /** Reset the labeled frame viewport to fit the window. */
   resetImageSize() {
-    this.imageSizePx.set(DEFAULT_IMAGE_SIZE);
+    this.fitImageToWindow.set(true);
+  }
+
+  /** A manual size from the slider turns off fit to window. */
+  setImageSizeManually(px: number) {
+    this.fitImageToWindow.set(false);
+    this.imageSizePx.set(px);
   }
 
   /** Reset image brightness to 1 (no adjustment). */

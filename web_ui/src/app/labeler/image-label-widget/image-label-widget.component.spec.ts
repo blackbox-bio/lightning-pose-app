@@ -314,4 +314,48 @@ describe('ImageLabelWidgetComponent context frames', () => {
       );
     });
   });
+
+  describe('texture boost', () => {
+    afterEach(() =>
+      localStorage.removeItem('labeler-view-options.textureBoost'),
+    );
+
+    it('asks the server for the CLAHE-enhanced frames while on', () => {
+      viewOptions.textureBoost.set(true);
+      show('labeled-data/s/img00000042.png');
+      expect(visibleSrcs()).toEqual([
+        FILES + 'labeled-data/s/img00000042.png?enhance=clahe',
+      ]);
+      expect(images()[0].getAttribute('src')).toBe(
+        FILES + 'labeled-data/s/img00000040.png?enhance=clahe',
+      );
+    });
+
+    it('goes back to the original frames when switched off', () => {
+      viewOptions.textureBoost.set(true);
+      show('labeled-data/s/img00000042.png');
+      viewOptions.textureBoost.set(false);
+      fixture.detectChanges();
+      expect(visibleSrcs()).toEqual([FILES + 'labeled-data/s/img00000042.png']);
+    });
+
+    it('keeps the Refresh reload number with the enhancement', () => {
+      viewOptions.textureBoost.set(true);
+      fixture.componentRef.setInput('imageReload', 3);
+      show('labeled-data/s/img00000042.png');
+      expect(visibleSrcs()).toEqual([
+        FILES + 'labeled-data/s/img00000042.png?enhance=clahe&reload=3',
+      ]);
+    });
+
+    it('tries a failed frame again after switching', () => {
+      show('labeled-data/s/img00000042.png');
+      images()[2].dispatchEvent(new Event('error'));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.currentFrameMissing()).toBeTrue();
+      viewOptions.textureBoost.set(true);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.currentFrameMissing()).toBeFalse();
+    });
+  });
 });

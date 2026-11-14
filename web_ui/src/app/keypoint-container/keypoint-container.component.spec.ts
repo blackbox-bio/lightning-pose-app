@@ -124,6 +124,22 @@ describe('KeypointContainerComponent markers', () => {
     expect((attr(v, 'y1') + attr(v, 'y2')) / 2).toBeCloseTo(20.7, 10);
   });
 
+  it('draws an unconfirmed (projected) keypoint as a hollow dashed ring', () => {
+    fixture.componentRef.setInput('keypointModels', [
+      { ...keypoint('nose', 10.3, 20.7), unconfirmed: true },
+      keypoint('neck', 40, 50),
+    ]);
+    fixture.detectChanges();
+    const ring = marker('nose').querySelector('.keypoint-unconfirmed-ring')!;
+    expect(ring).toBeTruthy();
+    expect(ring.getAttribute('fill')).toBe('none');
+    expect(ring.getAttribute('stroke-dasharray')).toBeTruthy();
+    expect(attr(ring, 'cx')).toBe(10.3);
+    expect(marker('nose').hasAttribute('data-unconfirmed')).toBeTrue();
+    expect(marker('neck').querySelector('.keypoint-unconfirmed-ring')).toBeNull();
+    expect(marker('neck').hasAttribute('data-unconfirmed')).toBeFalse();
+  });
+
   it('rings the selected keypoint inside its marker', () => {
     expect(marker('nose').querySelector('.keypoint-selected-ring')).toBeNull();
     fixture.componentRef.setInput('selectedKeypoint', 'nose');

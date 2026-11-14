@@ -67,6 +67,48 @@ describe('LabelerViewOptionsService keep selected keypoint', () => {
   });
 });
 
+describe('LabelerViewOptionsService fit image to window', () => {
+  const KEY = 'labeler-view-options.fitImageToWindow';
+  let saved: string | null;
+
+  beforeEach(() => {
+    saved = localStorage.getItem(KEY);
+    localStorage.removeItem(KEY);
+    TestBed.configureTestingModule({
+      providers: [LabelerViewOptionsService],
+    });
+  });
+
+  afterEach(() => {
+    if (saved === null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, saved);
+  });
+
+  it('is on by default; a manual size turns it off and Reset turns it back on', () => {
+    const options = TestBed.inject(LabelerViewOptionsService);
+    expect(options.fitImageToWindow()).toBeTrue();
+    expect(options.isImageSizeDefault()).toBeTrue();
+
+    options.setImageSizeManually(900);
+    expect(options.fitImageToWindow()).toBeFalse();
+    expect(options.imageSizePx()).toBe(900);
+    expect(options.isImageSizeDefault()).toBeFalse();
+
+    options.resetImageSize();
+    expect(options.fitImageToWindow()).toBeTrue();
+  });
+
+  it('remembers being turned off after a reload', () => {
+    const options = TestBed.inject(LabelerViewOptionsService);
+    options.fitImageToWindow.set(false);
+    TestBed.tick();
+    expect(localStorage.getItem(KEY)).toBe('false');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [LabelerViewOptionsService] });
+    expect(TestBed.inject(LabelerViewOptionsService).fitImageToWindow()).toBeFalse();
+  });
+});
+
 describe('LabelerViewOptionsService show slider numbers', () => {
   const KEY = 'labeler-view-options.showSliderNumbers';
   let saved: string | null;
@@ -94,5 +136,35 @@ describe('LabelerViewOptionsService show slider numbers', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [LabelerViewOptionsService] });
     expect(TestBed.inject(LabelerViewOptionsService).showSliderNumbers()).toBeTrue();
+  });
+});
+
+describe('LabelerViewOptionsService texture boost', () => {
+  const KEY = 'labeler-view-options.textureBoost';
+  let saved: string | null;
+
+  beforeEach(() => {
+    saved = localStorage.getItem(KEY);
+    localStorage.removeItem(KEY);
+    TestBed.configureTestingModule({
+      providers: [LabelerViewOptionsService],
+    });
+  });
+
+  afterEach(() => {
+    if (saved === null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, saved);
+  });
+
+  it('is off by default and comes back on after a reload once turned on', () => {
+    const options = TestBed.inject(LabelerViewOptionsService);
+    expect(options.textureBoost()).toBeFalse();
+
+    options.textureBoost.set(true);
+    TestBed.tick();
+    expect(localStorage.getItem(KEY)).toBe('true');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [LabelerViewOptionsService] });
+    expect(TestBed.inject(LabelerViewOptionsService).textureBoost()).toBeTrue();
   });
 });

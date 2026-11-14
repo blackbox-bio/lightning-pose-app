@@ -99,3 +99,98 @@ describe('SessionService session/view grouping', () => {
     ).toEqual(['unknown']);
   });
 });
+
+describe('SessionService with unconfirmed projected points', () => {
+  let service: SessionService;
+  let calls: { method: string; args: any }[];
+
+  beforeEach(() => {
+    calls = [];
+    const projectInfo = {
+      projectInfo: {
+        data_dir: '/data',
+        model_dir: '/models',
+        views: ['top', 'side'],
+        keypoint_names: ['nose', 'tail'],
+        ignored_video_dirs: [],
+      },
+      projectContext: () => ({ key: 'p' }),
+      allViews: () => ['top', 'side'],
+      _allViews: new BehaviorSubject(['top', 'side']),
+      setAllModels: jasmine.createSpy('setAllModels'),
+      setAllKeypoints: jasmine.createSpy('setAllKeypoints'),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ProjectInfoService, useValue: projectInfo },
+        {
+          provide: RpcService,
+          useValue: {
+            call: async (method: string, args: unknown) => {
+              calls.push({ method, args });
+              return { keypoints: [] };
+            },
+          },
+        },
+      ],
+    });
+    service = TestBed.inject(SessionService);
+  });
+
+  const frame = {
+    key: 'labeled-data/s_*/img1.png',
+    views: [
+      {
+        viewName: 'top',
+        imgPath: 'labeled-data/s_top/img1.png',
+        keypoints: [
+          { keypointName: 'nose', x: 1, y: 2 },
+          { keypointName: 'tail', x: 3, y: 4 },
+        ],
+        originalKeypoints: null,
+      },
+      {
+        viewName: 'side',
+        imgPath: 'labeled-data/s_side/img1.png',
+        keypoints: [
+          { keypointName: 'nose', x: 5, y: 6 },
+          { keypointName: 'tail', x: 7, y: 8, unconfirmed: true },
+        ],
+        originalKeypoints: null,
+      },
+    ],
+  };
+
+  it('projects from placed points only', async () => {
+    await service.mvAutoLabel(frame, 's');
+    const sent = calls[0].args.keypoints;
+    const tail = sent.find((k: any) => k.keypointName === 'tail');
+    expect(tail.labels.map((l: any) => l.view)).toEqual(['top']);
+    const nose = sent.find((k: any) => k.keypointName === 'nose');
+    expect(nose.labels.map((l: any) => l.view)).toEqual(['top', 'side']);
+  });
+
+  it('saves unconfirmed points as empty', async () => {
+    const labelFile = {
+      key: 'CollectedData_*.csv',
+      views: [
+        { viewName: 'top', csvPath: 'CollectedData_top.csv' },
+        { viewName: 'side', csvPath: 'CollectedData_side.csv' },
+      ],
+    };
+    await service.saveMVFrame(labelFile as any, frame);
+    const side = calls[0].args.views[1].changedKeypoints;
+    expect(side.find((k: any) => k.name === 'tail')).toEqual({
+      name: 'tail',
+      x: NaN,
+      y: NaN,
+    });
+    expect(side.find((k: any) => k.name === 'nose')).toEqual({
+      name: 'nose',
+      x: 5,
+      y: 6,
+    });
+  });
+});

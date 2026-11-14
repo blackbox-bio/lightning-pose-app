@@ -17,9 +17,9 @@
       </div>
     } @else {
       @let fv = selectedFrameView()!;
-      <div class="min-h-0 min-w-0 overflow-auto">
+      <div #mainView class="min-h-0 min-w-0 overflow-auto">
         <div
-          class="panel !border-none !rounded-b-none"
+          class="panel !border-none !rounded-b-none mx-auto"
           [style.width.px]="viewOptions.imageSizePx()"
         >
           <div class="px-2 py-1 text-sm flex justify-between items-center">
@@ -139,6 +139,19 @@
             />
             <span class="text-xs">Keep selected</span>
           </label>
+          @if (unconfirmedInView() > 0) {
+            <button
+              type="button"
+              class="btn btn-primary btn-soft btn-xs tooltip tooltip-bottom"
+              data-tip="Accept every projected (hollow) point in this view as it is."
+              aria-label="Confirm projected points in this view"
+              [disabled]="disableInteractions()"
+              (click)="handleConfirmView()"
+            >
+              <span class="material-icons text-sm!">done_all</span>
+              Confirm {{ unconfirmedInView() }}
+            </button>
+          }
           <button
             type="button"
             class="btn btn-error btn-soft btn-xs"
@@ -163,13 +176,30 @@
                 }}"
                 (click)="selectedKeypoint.set(kp.keypointName)"
               >
-                <span>{{ kp.keypointName }}</span>
+                <span
+                  [class.italic]="kp.unconfirmed"
+                  [class.opacity-70]="kp.unconfirmed"
+                  >{{ kp.keypointName }}</span
+                >
                 <span class="flex items-center">
+                  @if (kp.unconfirmed) {
+                    <span class="badge badge-xs badge-outline mr-1">projected</span>
+                  }
                   (
                   <span>{{ kp.x | number: "1.0-1" }}</span>
                   ,
                   <span>{{ kp.y | number: "1.0-1" }}</span>
                   )
+                  @if (kp.unconfirmed) {
+                    <button
+                      class="btn btn-circle btn-xs btn-primary btn-soft !text-xs material-icons ml-2"
+                      [attr.aria-label]="'Confirm ' + kp.keypointName"
+                      title="Confirm: it is on the right spot"
+                      (click)="$event.stopPropagation(); handleKeypointConfirmClick(kp)"
+                    >
+                      check
+                    </button>
+                  }
                   <button
                     class="btn btn-circle btn-xs !text-xs material-icons ml-2 invisible group-hover:visible"
                     (click)="handleKeypointClearClick(kp)"
@@ -187,6 +217,18 @@
     <div class="m-4 mt-0" data-testid="frame-actions">
       @if (frame(); as frame2) {
         @let lbfl = labelFile()!;
+        @if (unconfirmedInFrame() > 0) {
+          <div
+            role="status"
+            data-testid="unconfirmed-warning"
+            class="text-xs mb-2 px-2 py-1 rounded bg-warning/15"
+          >
+            {{ unconfirmedInFrame() }} projected
+            {{ unconfirmedInFrame() === 1 ? "point is" : "points are" }} not
+            confirmed and will not be saved. Drag a hollow point to fix it, or
+            ✓ it in the list.
+          </div>
+        }
         <div class="flex gap-2">
           <div
             class="flex-1"
@@ -260,19 +302,30 @@
             </button>
           </div>
         </div>
-        <div
-          class="tooltip-bottom w-full mt-2"
-          [class.tooltip]="!!revertDisabledReason()"
-          [attr.data-tip]="revertDisabledReason() || null"
-        >
-          <button
-            class="btn btn-soft btn-primary w-full"
-            [class.btn-disabled]="!canRevert()"
-            (click)="handleRevert()"
+        @if (canUndoRevert()) {
+          <div class="w-full mt-2">
+            <button
+              class="btn btn-soft btn-primary w-full"
+              (click)="handleUndoRevert()"
+            >
+              Undo revert ↪
+            </button>
+          </div>
+        } @else {
+          <div
+            class="tooltip-bottom w-full mt-2"
+            [class.tooltip]="!!revertDisabledReason()"
+            [attr.data-tip]="revertDisabledReason() || null"
           >
-            Revert changes ↫
-          </button>
-        </div>
+            <button
+              class="btn btn-soft btn-primary w-full"
+              [class.btn-disabled]="!canRevert()"
+              (click)="handleRevert()"
+            >
+              Revert changes ↫
+            </button>
+          </div>
+        }
       }
     </div>
     @if (frame(); as frame2) {
@@ -580,21 +633,31 @@
                 <input
                   type="range"
                   min="200"
-                  max="1600"
+                  max="3840"
                   step="10"
                   aria-label="Image size"
-                  [(ngModel)]="viewOptions.imageSizePx"
+                  [ngModel]="viewOptions.imageSizePx()"
+                  (ngModelChange)="viewOptions.setImageSizeManually($event)"
                   class="range range-xs flex-1 min-w-0"
                 />
                 <button
                   class="btn btn-ghost btn-xs tooltip"
-                  data-tip="Reset"
+                  data-tip="Fit to window"
                   [disabled]="viewOptions.isImageSizeDefault()"
                   (click)="viewOptions.resetImageSize()"
                 >
                   <span class="material-icons text-sm!">restart_alt</span>
                 </button>
               </div>
+              <label class="pl-2 pt-1 flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  aria-label="Fit image to window"
+                  [(ngModel)]="viewOptions.fitImageToWindow"
+                  class="toggle toggle-xs toggle-primary"
+                />
+                <span class="text-xs">Fit to window</span>
+              </label>
               @if (viewOptions.showSliderNumbers()) {
                 <div class="pl-2 opacity-60 text-xs">{{ viewOptions.imageSizePx() }}px</div>
               }
@@ -648,6 +711,19 @@
               @if (viewOptions.showSliderNumbers()) {
                 <div class="pl-2 opacity-60 text-xs">{{ viewOptions.imgContrastScalar() | number: '1.0-2' }}</div>
               }
+              <label
+                class="pt-2 flex items-center gap-2 cursor-pointer tooltip tooltip-left"
+                data-tip="Local contrast (CLAHE) to bring out fur and skin texture. Display only."
+              >
+                <input
+                  type="checkbox"
+                  aria-label="Texture boost"
+                  [(ngModel)]="viewOptions.textureBoost"
+                  class="toggle toggle-xs toggle-primary"
+                />
+                <span class="material-icons text-sm!">texture</span>
+                <span>Texture boost</span>
+              </label>
             </div>
             <div class="divider my-1"></div>
             <div role="group" aria-label="Keypoints">

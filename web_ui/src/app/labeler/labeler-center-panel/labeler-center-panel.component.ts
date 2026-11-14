@@ -15,7 +15,7 @@ import {
 } from '@angular/core';
 import { LabelerViewOptionsService } from '../labeler-view-options.service';
 import { FrameView, fv, mvf, MVFrame } from '../frame.model';
-import { LKeypoint, lkp } from '../types';
+import { confirmedKp, LKeypoint, lkp } from '../types';
 import { DecimalPipe } from '@angular/common';
 import { ProjectInfoService } from '../../project-info.service';
 import { HorizontalScrollDirective } from '../../infra/horizontal-scroll.directive';
@@ -28,6 +28,7 @@ import { BundleAdjustDialogComponent } from '../../bundle-adjust-dialog/bundle-a
 import { PathDisplayComponent } from '../../components/path-display/path-display.component';
 import { ToastService } from '../../toast.service';
 import { firstValueFrom, Subject } from 'rxjs';
+import _ from 'lodash';
 import { FormsModule } from '@angular/forms';
 import { ImageLabelWidgetComponent } from '../image-label-widget/image-label-widget.component';
 import {
@@ -104,6 +105,22 @@ export class LabelerCenterPanelComponent implements OnChanges {
   primaryZoomableElement =
     viewChild<ImageLabelWidgetComponent>('primaryZoomable');
 
+  /** Scroll area that holds the primary frame; measured to fit the image to the window. */
+  private mainView = viewChild<ElementRef<HTMLElement>>('mainView');
+  private mainViewSize = signal({ width: 0, height: 0 });
+  /** Height of the file-name bar above the primary frame. */
+  private static readonly FRAME_HEADER_PX = 32;
+  /** Largest image width that fits the main view without scrolling. */
+  protected fitImageSizePx = computed(() => {
+    const { width, height } = this.mainViewSize();
+    if (width <= 0 || height <= 0) return 0;
+    const aspect = this.viewOptions.primaryImageAspect();
+    const byHeight =
+      (height - LabelerCenterPanelComponent.FRAME_HEADER_PX) * aspect;
+    // A couple of pixels of slack keeps rounding from adding scrollbars.
+    return Math.max(200, Math.floor(Math.min(width, byHeight)) - 2);
+  });
+
   saved = output<{
     labelFile: MVLabelFile;
     frame: MVFrame;
@@ -117,6 +134,27 @@ export class LabelerCenterPanelComponent implements OnChanges {
   closeFrame = output<void>();
 
   constructor() {
+    // Track the main view's size; it only exists while a frame is open.
+    effect((onCleanup) => {
+      const el = this.mainView()?.nativeElement;
+      if (!el) return;
+      const observer = new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        this.mainViewSize.set({ width, height });
+      });
+      observer.observe(el);
+      onCleanup(() => observer.disconnect());
+    });
+
+    // With fit to window on, the image size follows the available space.
+    effect(() => {
+      if (!this.viewOptions.fitImageToWindow()) return;
+      const px = this.fitImageSizePx();
+      if (px > 0) {
+        untracked(() => this.viewOptions.imageSizePx.set(px));
+      }
+    });
+
     // The controls are disabled without context, so stop playback and show
     // the current frame (with keypoints) rather than leave it running.
     effect(() => {
@@ -141,6 +179,7 @@ export class LabelerCenterPanelComponent implements OnChanges {
   }
   ngOnChanges(changes: SimpleChanges) {
     if (changes['frame']) {
+      this.revertUndo.set(null);
       this.abortController.abort();
       this.abortController = new AbortController();
       this.calibrationStatus.set('none');
@@ -274,14 +313,18 @@ export class LabelerCenterPanelComponent implements OnChanges {
     keypointName: string,
     viewName: string,
     position: Point,
+    unconfirmed = false,
   ) {
     const frameView = this.getFrameView(viewName)!;
-    this.handleKeypointUpdated(keypointName, position, frameView);
+    this.handleKeypointUpdated(keypointName, position, frameView, unconfirmed);
   }
+  /** Places, moves or clears a keypoint. A placed or moved point counts as
+   * checked, except one placed by projection (`unconfirmed`). */
   handleKeypointUpdated(
     keypointName: string,
     position: Point,
     frameView: FrameView,
+    unconfirmed = false,
   ) {
     const keypoint = frameView.keypoints.find(
       (kp) => kp.keypointName === keypointName,
@@ -291,9 +334,16 @@ export class LabelerCenterPanelComponent implements OnChanges {
       y: position.y,
       keypointName: keypointName,
     };
+    const placed = !isNaN(position.x) && !isNaN(position.y);
     // Update domain model.
     frameView.keypoints = frameView.keypoints.map((item) =>
-      item === keypoint ? { ...keypoint, ...newKp } : item,
+      item === keypoint
+        ? {
+            ...confirmedKp(keypoint),
+            ...newKp,
+            ...(unconfirmed && placed ? { unconfirmed: true } : {}),
+          }
+        : item,
     );
 
     // With "Keep selected keypoint" on, the placed keypoint stays selected.
@@ -322,6 +372,38 @@ export class LabelerCenterPanelComponent implements OnChanges {
         }
       }
     }
+  }
+
+  /** Accepts one projected point where it is. */
+  protected handleKeypointConfirmClick(kp: LKeypoint) {
+    const frameView = this.selectedFrameView();
+    if (!frameView || this.disableInteractions()) return;
+    frameView.keypoints = frameView.keypoints.map((item) =>
+      item.keypointName === kp.keypointName ? confirmedKp(item) : item,
+    );
+    this.cacheBuster.set(Math.random());
+  }
+
+  /** Projected points in the selected view still waiting to be checked. */
+  protected unconfirmedInView = computed(() => {
+    this.cacheBuster();
+    const frameView = this.selectedFrameView();
+    return frameView ? fv(frameView).unconfirmedCount : 0;
+  });
+
+  /** Projected points in all views of this frame still waiting to be checked. */
+  protected unconfirmedInFrame = computed(() => {
+    this.cacheBuster();
+    const frame = this.frame();
+    return frame ? mvf(frame).unconfirmedCount : 0;
+  });
+
+  /** Accepts every projected point in the selected view. */
+  protected handleConfirmView() {
+    const frameView = this.selectedFrameView();
+    if (!frameView || this.disableInteractions()) return;
+    fv(frameView).confirmAll();
+    this.cacheBuster.set(Math.random());
   }
 
   protected handleKeypointClearClick(kp: LKeypoint) {
@@ -406,6 +488,28 @@ export class LabelerCenterPanelComponent implements OnChanges {
   protected isSaveAndNextDisabled = computed(() => {
     return (
       this.isSaveDisabled() || (!this.hasNextView() && !this.hasNextFrame())
+    );
+  });
+
+  /** The points from just before the last Revert, so it can be undone.
+   * `after` is what Revert left; any edit since then makes it differ. */
+  private revertUndo = signal<{
+    frame: MVFrame;
+    before: Map<string, LKeypoint[]>;
+    after: Map<string, LKeypoint[]>;
+  } | null>(null);
+
+  /** Undo revert is offered on the same frame until a point is placed,
+   * moved or cleared, or the frame is saved or left. */
+  protected canUndoRevert = computed(() => {
+    this.cacheBuster();
+    const undo = this.revertUndo();
+    const frame = this.frame();
+    if (!undo || frame !== undo.frame || this.disableInteractions()) {
+      return false;
+    }
+    return frame.views.every((view) =>
+      _.isEqual(view.keypoints, undo.after.get(view.viewName)),
     );
   });
 
@@ -496,7 +600,29 @@ export class LabelerCenterPanelComponent implements OnChanges {
     if (!frame || this.disableInteractions() || !mvf(frame).hasRevertibleEdits) {
       return;
     }
+    const snapshot = () =>
+      new Map(
+        frame.views.map((view) => [
+          view.viewName,
+          structuredClone(view.keypoints),
+        ]),
+      );
+    const before = snapshot();
     mvf(frame).revertEdits();
+    this.revertUndo.set({ frame, before, after: snapshot() });
+    this.cacheBuster.set(Math.random());
+  }
+
+  /** Puts back the points the last Revert removed (still unsaved). */
+  protected handleUndoRevert() {
+    const undo = this.revertUndo();
+    const frame = this.frame();
+    if (!undo || !frame || !this.canUndoRevert()) return;
+    for (const view of frame.views) {
+      const before = undo.before.get(view.viewName);
+      if (before) view.keypoints = structuredClone(before);
+    }
+    this.revertUndo.set(null);
     this.cacheBuster.set(Math.random());
   }
 
@@ -525,7 +651,9 @@ export class LabelerCenterPanelComponent implements OnChanges {
     }
 
     this.setSaving(true);
+    this.revertUndo.set(null);
     const nextFrameView = this.nextFrameView();
+    const skipped = deletion ? 0 : mvf(frame).unconfirmedCount;
 
     this.sessionService
       .saveMVFrame(labelFile, frame, deletion)
@@ -541,7 +669,12 @@ export class LabelerCenterPanelComponent implements OnChanges {
           shouldAdvanceFrame: shouldContinue && !nextFrameView,
           deletion,
         });
-        this.toastService.showToast({ content: 'Saved successfully' });
+        this.toastService.showToast({
+          content:
+            skipped > 0
+              ? `Saved. ${skipped} unconfirmed projected ${skipped === 1 ? 'point was' : 'points were'} left out.`
+              : 'Saved successfully',
+        });
         // If save and next button clicked and there is a next view, select it.
         if (shouldContinue && nextFrameView) {
           this._selectedView.set(nextFrameView.viewName);
@@ -575,14 +708,17 @@ export class LabelerCenterPanelComponent implements OnChanges {
             if (!projectedPoint) return;
             // If this is present, the original point was already labeled.
             if (proj.originalPoint) return;
-            this.handleKeypointUpdated2(kp.keypointName, proj.view, {
-              x: projectedPoint.x,
-              y: projectedPoint.y,
-            });
+            this.handleKeypointUpdated2(
+              kp.keypointName,
+              proj.view,
+              { x: projectedPoint.x, y: projectedPoint.y },
+              true,
+            );
           });
         });
         this.toastService.showToast({
-          content: 'Success: keypoints have been labeled wherever possible.',
+          content:
+            'Projected wherever possible. Check each hollow point: drag it to fix it, or ✓ to confirm it. Unconfirmed points are not saved.',
         });
       })
       .catch((error) => {

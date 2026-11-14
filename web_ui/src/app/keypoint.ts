@@ -10,6 +10,8 @@ export interface Keypoint {
   position: Signal<Point>;
   color: Signal<number[]>;
   isVisible?: Signal<boolean>;
+  /** Projected and not yet checked: drawn as a hollow dashed ring. */
+  unconfirmed?: boolean;
 }
 
 export interface ViewerKeypoint extends Keypoint {
