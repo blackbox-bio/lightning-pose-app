@@ -672,7 +672,7 @@ export class LabelerCenterPanelComponent implements OnChanges {
         this.toastService.showToast({
           content:
             skipped > 0
-              ? `Saved. ${skipped} unconfirmed projected ${skipped === 1 ? 'point was' : 'points were'} left out.`
+              ? `Saved. ${skipped} unconfirmed ${skipped === 1 ? 'point was' : 'points were'} left out.`
               : 'Saved successfully',
         });
         // If save and next button clicked and there is a next view, select it.

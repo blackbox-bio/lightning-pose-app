@@ -174,7 +174,7 @@ export class ImageLabelWidgetComponent {
       id: lkeypoint.keypointName,
       hoverText: signal(
         lkeypoint.unconfirmed
-          ? `${lkeypoint.keypointName} (projected, not confirmed)`
+          ? `${lkeypoint.keypointName} (not confirmed)`
           : lkeypoint.keypointName,
       ),
       position: signal({ x: lkeypoint.x, y: lkeypoint.y }),

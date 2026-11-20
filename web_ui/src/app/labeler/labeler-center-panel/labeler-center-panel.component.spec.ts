@@ -837,7 +837,7 @@ describe('LabelerCenterPanelComponent Next and keypoint selection', () => {
 
     it('warns that they will not be saved, and Save stays off with nothing else changed', () => {
       open(frameWithProjection());
-      expect(warning()?.textContent).toContain('1 projected point is not');
+      expect(warning()?.textContent).toContain('1 unconfirmed point');
       expect(actionButton('Save').classList).toContain('btn-disabled');
       expect(actionButton('Revert changes').classList).not.toContain(
         'btn-disabled',
@@ -876,7 +876,7 @@ describe('LabelerCenterPanelComponent Next and keypoint selection', () => {
       expect(frame.views[1].keypoints[1].unconfirmed).toBeTrue();
 
       const confirmAll: HTMLButtonElement = fixture.nativeElement.querySelector(
-        'button[aria-label="Confirm projected points in this view"]',
+        'button[aria-label="Confirm hollow points in this view"]',
       );
       expect(confirmAll.textContent).toContain('Confirm 1');
       confirmAll.click();
@@ -884,7 +884,7 @@ describe('LabelerCenterPanelComponent Next and keypoint selection', () => {
       expect(frame.views[1].keypoints.some((kp) => kp.unconfirmed)).toBeFalse();
       expect(
         fixture.nativeElement.querySelector(
-          'button[aria-label="Confirm projected points in this view"]',
+          'button[aria-label="Confirm hollow points in this view"]',
         ),
       ).toBeNull();
       expect(warning()).toBeNull();

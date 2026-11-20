@@ -56,4 +56,31 @@ describe('LabelFileFetcherService', () => {
       'labeled-data/sess/img00000042.png',
     ]);
   });
+
+  it('loads model predictions on queued frames as unconfirmed points', async () => {
+    const loaded = service.loadLabelFileData({
+      key: 'CollectedData.csv',
+      views: [{ viewName: 'unknown', csvPath: 'data/CollectedData.csv' }],
+    });
+    http
+      .expectOne('/app/v0/files/data/CollectedData.csv')
+      .flush('scorer,s,s\nbodyparts,nose,nose\ncoords,x,y\n');
+    http.expectOne('/app/v0/files/data/CollectedData.unlabeled.jsonl').flush(
+      JSON.stringify({
+        frame_path: 'labeled-data/sess/img00000042.png',
+        predictions: {
+          model_name: 'm',
+          date_time: 0,
+          predictions: [{ keypoint_name: 'nose', x: 3, y: 4 }],
+        },
+      }) + '\n',
+    );
+
+    const frames = await loaded;
+    const queued = frames.at(-1)!;
+    expect(queued.views[0].keypoints).toEqual([
+      { keypointName: 'nose', x: 3, y: 4, unconfirmed: true },
+    ]);
+    expect(queued.views[0].originalKeypoints).toBeNull();
+  });
 });

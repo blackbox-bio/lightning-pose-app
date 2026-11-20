@@ -143,8 +143,8 @@
             <button
               type="button"
               class="btn btn-primary btn-soft btn-xs tooltip tooltip-bottom"
-              data-tip="Accept every projected (hollow) point in this view as it is."
-              aria-label="Confirm projected points in this view"
+              data-tip="Accept every unconfirmed (hollow) point in this view as it is."
+              aria-label="Confirm hollow points in this view"
               [disabled]="disableInteractions()"
               (click)="handleConfirmView()"
             >
@@ -183,7 +183,7 @@
                 >
                 <span class="flex items-center">
                   @if (kp.unconfirmed) {
-                    <span class="badge badge-xs badge-outline mr-1">projected</span>
+                    <span class="badge badge-xs badge-outline mr-1">unconfirmed</span>
                   }
                   (
                   <span>{{ kp.x | number: "1.0-1" }}</span>
@@ -223,9 +223,9 @@
             data-testid="unconfirmed-warning"
             class="text-xs mb-2 px-2 py-1 rounded bg-warning/15"
           >
-            {{ unconfirmedInFrame() }} projected
-            {{ unconfirmedInFrame() === 1 ? "point is" : "points are" }} not
-            confirmed and will not be saved. Drag a hollow point to fix it, or
+            {{ unconfirmedInFrame() }} unconfirmed
+            {{ unconfirmedInFrame() === 1 ? "point" : "points" }} (projected or
+            predicted) will not be saved. Drag a hollow point to fix it, or
             ✓ it in the list.
           </div>
         }
