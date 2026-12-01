@@ -87,3 +87,57 @@ describe('FVUtils.clearKeypoints', () => {
     expect(frame.views[0].keypoints).toEqual(top);
   });
 });
+
+describe('unconfirmed projected keypoints', () => {
+  const nose = { keypointName: 'nose', x: 1, y: 2 };
+  function labeledFrame(): MVFrame {
+    return {
+      key: 'f',
+      views: [
+        {
+          viewName: 'top',
+          imgPath: 't.png',
+          keypoints: [
+            { ...nose },
+            { keypointName: 'tail', x: 7, y: 8, unconfirmed: true },
+          ],
+          originalKeypoints: [{ ...nose }, { keypointName: 'tail', x: NaN, y: NaN }],
+        },
+      ],
+    };
+  }
+
+  it('are saved as empty, so a frame with only projections has nothing to save', () => {
+    const frame = labeledFrame();
+    expect(fv(frame.views[0]).savedKeypoints[1]).toEqual({
+      keypointName: 'tail',
+      x: NaN,
+      y: NaN,
+    });
+    expect(fv(frame.views[0]).changedKeypoints).toEqual([]);
+    expect(mvf(frame).hasChanges).toBeFalse();
+    expect(mvf(frame).unconfirmedCount).toBe(1);
+    // ...but Revert can still remove them, and leaving warns about them.
+    expect(mvf(frame).hasRevertibleEdits).toBeTrue();
+  });
+
+  it('are saved once confirmed', () => {
+    const frame = labeledFrame();
+    fv(frame.views[0]).confirmAll();
+    expect(mvf(frame).unconfirmedCount).toBe(0);
+    expect(fv(frame.views[0]).changedKeypoints).toEqual([
+      { keypointName: 'tail', x: 7, y: 8 },
+    ]);
+  });
+
+  it('are dropped from the frame after a save', () => {
+    const saved = mvf(labeledFrame()).toSavedMvf();
+    expect(saved.views[0].keypoints[1]).toEqual({
+      keypointName: 'tail',
+      x: NaN,
+      y: NaN,
+    });
+    expect(mvf(saved).hasChanges).toBeFalse();
+    expect(mvf(saved).unconfirmedCount).toBe(0);
+  });
+});

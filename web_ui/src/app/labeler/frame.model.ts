@@ -1,4 +1,4 @@
-import { LKeypoint, lkp } from './types';
+import { confirmedKp, LKeypoint, lkp } from './types';
 import _ from 'lodash';
 
 export interface MVFrame {
@@ -27,10 +27,26 @@ export class FVUtils {
     return this.frameView.originalKeypoints === null;
   }
   get hasChanges(): boolean {
-    return !_.isEqual(
-      this.frameView.keypoints,
-      this.frameView.originalKeypoints,
+    return !_.isEqual(this.savedKeypoints, this.frameView.originalKeypoints);
+  }
+
+  /** What Save writes: unconfirmed projected points count as empty. */
+  get savedKeypoints(): LKeypoint[] {
+    return this.frameView.keypoints.map((kp) =>
+      kp.unconfirmed ? { ...confirmedKp(kp), x: NaN, y: NaN } : kp,
     );
+  }
+
+  /** Projected points in this view that have not been checked yet. */
+  get unconfirmedCount(): number {
+    return this.frameView.keypoints.filter(
+      (kp) => kp.unconfirmed && !lkp(kp).isNaN(),
+    ).length;
+  }
+
+  /** Accepts every projected point in this view as placed. */
+  confirmAll(): void {
+    this.frameView.keypoints = this.frameView.keypoints.map(confirmedKp);
   }
 
   /** True when at least one keypoint in this view is placed. */
@@ -41,14 +57,14 @@ export class FVUtils {
   /** Unplaces every keypoint in this view. Nothing is saved; Revert undoes it. */
   clearKeypoints(): void {
     this.frameView.keypoints = this.frameView.keypoints.map((kp) => ({
-      ...kp,
+      ...confirmedKp(kp),
       x: NaN,
       y: NaN,
     }));
   }
 
   get changedKeypoints(): LKeypoint[] {
-    return this.frameView.keypoints.filter((kp) => {
+    return this.savedKeypoints.filter((kp) => {
       const okp =
         this.frameView.originalKeypoints?.find(
           (okp) => okp.keypointName === kp.keypointName,
@@ -78,6 +94,14 @@ export class MVFUtils {
     return this.mvFrame.views.some((view) => fv(view).hasChanges);
   }
 
+  /** Projected points in all views that have not been checked yet. */
+  get unconfirmedCount(): number {
+    return this.mvFrame.views.reduce(
+      (n, view) => n + fv(view).unconfirmedCount,
+      0,
+    );
+  }
+
   /** Edits that Revert can undo. Unlabeled frames count only placed points,
    * because originalKeypoints is null even when every point is still empty. */
   get hasRevertibleEdits(): boolean {
@@ -89,7 +113,7 @@ export class MVFUtils {
         view.keypoints.some((kp) => !lkp(kp).isNaN()),
       );
     }
-    return this.hasChanges;
+    return this.hasChanges || this.unconfirmedCount > 0;
   }
 
   /** Labeled frames return to the saved points. Unlabeled frames drop every
@@ -101,7 +125,7 @@ export class MVFUtils {
     if (this.isFromUnlabeledSet) {
       for (const view of this.mvFrame.views) {
         view.keypoints = view.keypoints.map((kp) => ({
-          ...kp,
+          ...confirmedKp(kp),
           x: NaN,
           y: NaN,
         }));
@@ -122,7 +146,9 @@ export class MVFUtils {
     return {
       ...this.mvFrame,
       views: this.mvFrame.views.map((frameView) => {
-        return { ...frameView, originalKeypoints: frameView.keypoints };
+        // Unconfirmed points were not written, so they are dropped here too.
+        const saved = fv(frameView).savedKeypoints;
+        return { ...frameView, keypoints: saved, originalKeypoints: saved };
       }),
     };
   }

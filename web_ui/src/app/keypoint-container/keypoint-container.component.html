@@ -110,19 +110,44 @@
         (!keypoint.isVisible || keypoint.isVisible())
       ) {
         @let p = keypoint.position();
-        <g [attr.data-kp-id]="keypoint.id">
-          <circle
-            [attr.cx]="p.x"
-            [attr.cy]="p.y"
-            [attr.r]="markerRadius"
-            [attr.fill]="
-              'rgba(' +
-              keypoint.color().join(',') +
-              ',' +
-              calculatedKeypointOpacity(keypoint.id) +
-              ')'
-            "
-          />
+        <g
+          [attr.data-kp-id]="keypoint.id"
+          [attr.data-unconfirmed]="keypoint.unconfirmed ? '' : null"
+        >
+          @if (keypoint.unconfirmed) {
+            <!-- Projected, not yet checked: hollow dashed ring. -->
+            <circle
+              class="keypoint-unconfirmed-ring"
+              [attr.cx]="p.x"
+              [attr.cy]="p.y"
+              [attr.r]="markerRadius * 0.88"
+              fill="none"
+              [attr.stroke]="
+                'rgba(' +
+                keypoint.color().join(',') +
+                ',' +
+                calculatedKeypointOpacity(keypoint.id) +
+                ')'
+              "
+              [attr.stroke-width]="markerRadius * 0.24"
+              [attr.stroke-dasharray]="
+                markerRadius * 0.5 + ' ' + markerRadius * 0.35
+              "
+            />
+          } @else {
+            <circle
+              [attr.cx]="p.x"
+              [attr.cy]="p.y"
+              [attr.r]="markerRadius"
+              [attr.fill]="
+                'rgba(' +
+                keypoint.color().join(',') +
+                ',' +
+                calculatedKeypointOpacity(keypoint.id) +
+                ')'
+              "
+            />
+          }
           @if (markerSelected) {
             <circle
               class="keypoint-selected-ring"

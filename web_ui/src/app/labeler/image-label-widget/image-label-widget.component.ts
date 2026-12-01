@@ -127,6 +127,12 @@ export class ImageLabelWidgetComponent {
       w: img.naturalWidth,
       h: img.naturalHeight,
     });
+    // Only the interactive (primary) tile sets the aspect used to fit the window.
+    if (!this.zoomableInteractivityDisabled()) {
+      this.viewOptions.primaryImageAspect.set(
+        img.naturalWidth / img.naturalHeight,
+      );
+    }
   }
 
   protected drawableSkeletonPairs = computed(() => {
@@ -166,21 +172,30 @@ export class ImageLabelWidgetComponent {
   private buildViewModel(lkeypoint: LKeypoint): Keypoint {
     const val = {
       id: lkeypoint.keypointName,
-      hoverText: signal(lkeypoint.keypointName),
+      hoverText: signal(
+        lkeypoint.unconfirmed
+          ? `${lkeypoint.keypointName} (not confirmed)`
+          : lkeypoint.keypointName,
+      ),
       position: signal({ x: lkeypoint.x, y: lkeypoint.y }),
       color: computed(() => this.colorService.defaultColor),
+      unconfirmed: !!lkeypoint.unconfirmed,
     };
     return val;
   }
 
   protected imgPath(kpImgPath: string): string {
     const reload = this.imageReload();
+    const params = new URLSearchParams();
+    if (this.viewOptions.textureBoost()) params.set('enhance', 'clahe');
+    if (reload) params.set('reload', String(reload));
+    const query = params.toString();
     return (
       '/app/v0/files/' +
       this.projectInfoService.projectInfo.data_dir +
       '/' +
       kpImgPath +
-      (reload ? `?reload=${reload}` : '')
+      (query ? `?${query}` : '')
     );
   }
 
@@ -189,11 +204,12 @@ export class ImageLabelWidgetComponent {
 
   /**
    * Image srcs that failed to load (for example past the end of the video).
-   * Cleared when another frame opens or the Labeler is refreshed, so the
-   * images are tried again.
+   * Cleared when another frame opens, the Labeler is refreshed or Texture
+   * boost is switched, so the images are tried again.
    */
   private missingSrcs = linkedSignal<string, ReadonlySet<string>>({
-    source: () => `${this.fv().imgPath}#${this.imageReload()}`,
+    source: () =>
+      `${this.fv().imgPath}#${this.imageReload()}#${this.viewOptions.textureBoost()}`,
     computation: () => new Set(),
   });
 

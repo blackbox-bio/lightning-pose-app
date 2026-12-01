@@ -641,7 +641,9 @@ export class SessionService {
     // Group data inside frame by keypoint name.
     const allKeypoints = frame.views
       .flatMap((fv) => {
-        return fv.keypoints.map((kp) => {
+        return fv.keypoints
+          .filter((kp) => !kp.unconfirmed)
+          .map((kp) => {
           return {
             keypointName: kp.keypointName,
             view: fv.viewName,

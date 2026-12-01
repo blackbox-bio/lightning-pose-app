@@ -118,12 +118,15 @@ class LabelFileFetcherService {
               // Older versions wrote \ separators into queues on Windows.
               imgPath: line.frame_path.replace(/\\/g, '/'),
               keypoints: allKeypoints.map((keypointName) => {
-                if (predictionsByKeypoint[keypointName]) {
+                const pred = predictionsByKeypoint[keypointName];
+                if (pred && Number.isFinite(pred.x) && Number.isFinite(pred.y)) {
+                  // Model predictions are a starting point: shown hollow and
+                  // saved only once dragged or confirmed.
                   return {
-                    x: predictionsByKeypoint[keypointName].x,
-                    y: predictionsByKeypoint[keypointName].y,
-                    keypointName:
-                      predictionsByKeypoint[keypointName].keypoint_name,
+                    x: pred.x,
+                    y: pred.y,
+                    keypointName: pred.keypoint_name,
+                    unconfirmed: true,
                   };
                 } else {
                   return {

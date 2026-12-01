@@ -39,6 +39,7 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from . import deps
+from .image_enhance import ENHANCEMENTS, enhanced_jpeg
 from .image_formats import browser_image_type, lp_only_format, lp_only_message
 from .migrations import run_migrations_for_all_projects
 from .rootconfig import RootConfig
@@ -171,8 +172,13 @@ _DATA_FILE_SUFFIXES = (".csv", ".mp4", ".unlabeled", ".jsonl", ".log")
 
 
 @app.get("/app/v0/files/{file_path:path}")
-async def read_file(request: Request, file_path: Path) -> Response:
-    """Serve project data files (CSV, video, images) with allowlist extension enforcement."""
+async def read_file(
+    request: Request, file_path: Path, enhance: str | None = None
+) -> Response:
+    """Serve project data files (CSV, video, images) with allowlist extension enforcement.
+
+    ``enhance=clahe`` serves an image with display-only enhancement (see image_enhance).
+    """
     suffix = file_path.suffix.lower()
     image_type = browser_image_type(file_path)
     # Prevent secrets like /etc/passwd and ~/.ssh/ from being leaked.
@@ -185,6 +191,22 @@ async def read_file(request: Request, file_path: Path) -> Response:
         )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
     file_path = Path("/") / file_path
+
+    if enhance is not None:
+        if image_type is None or enhance not in ENHANCEMENTS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot apply enhancement {enhance!r} to {file_path.name}",
+            )
+        if not file_path.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        try:
+            content = await anyio.to_thread.run_sync(enhanced_jpeg, file_path, enhance)
+        except FileNotFoundError:
+            # OpenCV cannot decode it (for example AVIF): show the original instead.
+            content = None
+        if content is not None:
+            return Response(content=content, media_type="image/jpeg")
 
     # Prevent browser caching of data files (video and image caching are fine, (for now)).
     # no-cache: browser must check if its cached value is still valid (but can still use its cached value if so).

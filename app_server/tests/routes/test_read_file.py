@@ -66,3 +66,66 @@ def test_read_file_keeps_no_cache_for_data_files(client: TestClient, tmp_path: P
     resp = client.get(_url(csv))
     assert resp.status_code == 200
     assert resp.headers["cache-control"] == "no-cache"
+
+
+def _low_contrast_png(path: Path) -> None:
+    import cv2
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    gray = (100 + rng.integers(0, 12, size=(64, 96))).astype(np.uint8)
+    cv2.imwrite(str(path), cv2.merge((gray, gray, gray)))
+
+
+def test_read_file_enhance_clahe_boosts_local_contrast(
+    client: TestClient, tmp_path: Path
+):
+    import cv2
+    import numpy as np
+
+    image = tmp_path / "img0001.png"
+    _low_contrast_png(image)
+    resp = client.get(_url(image), params={"enhance": "clahe"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/jpeg"
+    out = cv2.imdecode(np.frombuffer(resp.content, np.uint8), cv2.IMREAD_COLOR)
+    original = cv2.imread(str(image), cv2.IMREAD_COLOR)
+    assert out.shape == original.shape
+    assert out.std() > 2 * original.std()
+
+
+def test_read_file_without_enhance_serves_original_bytes(
+    client: TestClient, tmp_path: Path
+):
+    image = tmp_path / "img0001.png"
+    _low_contrast_png(image)
+    resp = client.get(_url(image))
+    assert resp.content == image.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("name", "enhance"),
+    [("img0001.png", "sharpen"), ("CollectedData.csv", "clahe")],
+)
+def test_read_file_rejects_unknown_or_non_image_enhancement(
+    client: TestClient, tmp_path: Path, name: str, enhance: str
+):
+    path = tmp_path / name
+    path.write_text("a,b\n")
+    resp = client.get(_url(path), params={"enhance": enhance})
+    assert resp.status_code == 400
+
+
+def test_read_file_enhance_missing_image_is_404(client: TestClient, tmp_path: Path):
+    resp = client.get(_url(tmp_path / "missing.png"), params={"enhance": "clahe"})
+    assert resp.status_code == 404
+
+
+def test_read_file_enhance_falls_back_when_opencv_cannot_decode(
+    client: TestClient, tmp_path: Path
+):
+    image = tmp_path / "img0001.avif"
+    image.write_bytes(b"image bytes")
+    resp = client.get(_url(image), params={"enhance": "clahe"})
+    assert resp.status_code == 200
+    assert resp.content == b"image bytes"
